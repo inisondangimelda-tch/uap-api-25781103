@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Penyewaan Alat Camping</title>
+  <style>
+    body{font-family:system-ui,Segoe UI,sans-serif;max-width:960px;margin:24px auto;padding:0 16px;background:#f4f6f8;color:#1f2937}
+    .card{background:#fff;border-radius:10px;padding:16px;margin-bottom:16px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
+    input,select,textarea,button{padding:8px 10px;border:1px solid #cbd5e1;border-radius:6px;font:inherit}
+    button{background:#0f766e;color:#fff;border:none;cursor:pointer}
+    button.sec{background:#475569}
+    button.danger{background:#b91c1c}
+    .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+    .tabs{display:flex;gap:8px;margin-bottom:16px}
+    .tabs button{background:#e2e8f0;color:#0f172a}
+    .tabs button.active{background:#0f766e;color:#fff}
+    table{width:100%;border-collapse:collapse}
+    th,td{border-bottom:1px solid #e2e8f0;padding:8px;text-align:left;font-size:14px}
+    .hidden{display:none}
+    .err{color:#b91c1c;font-size:14px;margin-top:6px}
+  </style>
+</head>
+<body>
+  <h1>Penyewaan Alat Camping</h1>
+
+  <div id="loginBox" class="card">
+    <h3>Login Petugas</h3>
+    <div class="row">
+      <input id="lUser" placeholder="Username" value="admin">
+      <input id="lPass" type="password" placeholder="Password" value="admin123">
+      <button onclick="login()">Login</button>
+    </div>
+    <div id="lErr" class="err"></div>
+  </div>
+
+  <div id="app" class="hidden">
+    <div class="row" style="justify-content:space-between;align-items:center">
+      <div>Login sebagai: <b id="whoami"></b></div>
+      <button class="sec" onclick="logout()">Logout</button>
+    </div>
+
+    <div class="tabs">
+      <button class="active" onclick="showTab('alat',this)">Alat</button>
+      <button onclick="showTab('sewa',this)">Sewa Baru</button>
+      <button onclick="showTab('aktif',this)">Belum Kembali</button>
+      <button onclick="showTab('ai',this)">Asisten AI</button>
+    </div>
+
+    <div id="tab-alat" class="card">
+      <h3>Data Alat</h3>
+      <div class="row">
+        <input id="aNama" placeholder="Nama alat">
+        <input id="aJenis" placeholder="Jenis">
+        <input id="aJumlah" type="number" placeholder="Stok" style="width:90px">
+        <input id="aKap" type="number" placeholder="Kapasitas" style="width:100px">
+        <input id="aHarga" type="number" placeholder="Harga/hari" style="width:120px">
+        <button onclick="tambahAlat()">Tambah</button>
+      </div>
+      <table><thead><tr><th>Nama</th><th>Jenis</th><th>Stok</th><th>Kap</th><th>Harga</th><th>Aksi</th></tr></thead><tbody id="tbAlat"></tbody></table>
+    </div>
+
+    <div id="tab-sewa" class="card hidden">
+      <h3>Sewa Baru</h3>
+      <div class="row">
+        <input id="sNama" placeholder="Nama penyewa">
+        <input id="sHp" placeholder="No HP">
+        <input id="sAlamat" placeholder="Alamat">
+      </div>
+      <div class="row">
+        <input id="sTgl" type="date">
+        <input id="sKembali" type="date">
+        <select id="sAlat"></select>
+        <input id="sQty" type="number" value="1" min="1" style="width:80px">
+        <button onclick="buatSewa()">Simpan Sewa</button>
+      </div>
+      <div id="sMsg" class="err"></div>
+    </div>
+
+    <div id="tab-aktif" class="card hidden">
+      <h3>Sewa Belum Kembali</h3>
+      <table><thead><tr><th>ID</th><th>Penyewa</th><th>Tgl Sewa</th><th>Item</th><th>Total</th><th>Aksi</th></tr></thead><tbody id="tbAktif"></tbody></table>
+    </div>
+
+    <div id="tab-ai" class="card hidden">
+      <h3>Rekomendasi Paket (AI)</h3>
+      <textarea id="aiPrompt" rows="3" style="width:100%" placeholder="Contoh: Rekomendasi alat untuk 4 orang naik gunung 2 hari"></textarea>
+      <div class="row" style="margin-top:8px"><button onclick="tanyaAI()">Tanya AI</button></div>
+      <pre id="aiOut" style="white-space:pre-wrap;background:#f8fafc;padding:12px;border-radius:6px"></pre>
+    </div>
+  </div>
+
+<script>
+const api = async (url, opt={}) => {
+  const res = await fetch('api/' + url, {headers:{'Content-Type':'application/json'}, ...opt});
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Terjadi kesalahan');
+  return data;
+};
+
+async function init() {
+  const me = await api('me');
+  document.getElementById('loginBox').classList.toggle('hidden', me.logged_in);
+  document.getElementById('app').classList.toggle('hidden', !me.logged_in);
+  if (me.logged_in) {
+    document.getElementById('whoami').textContent = me.username;
+    loadAlat(); loadAktif();
+  }
+}
+
+async function login() {
+  try {
+    await api('login', {method:'POST', body:JSON.stringify({username:lUser.value, password:lPass.value})});
+    lErr.textContent = '';
+    init();
+  } catch (e) { lErr.textContent = e.message; }
+}
+async function logout() { await api('logout', {method:'POST'}); init(); }
+
+function showTab(name, btn) {
+  ['alat','sewa','aktif','ai'].forEach(t => document.getElementById('tab-'+t).classList.toggle('hidden', t!==name));
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+async function loadAlat() {
+  const rows = await api('alat');
+  tbAlat.innerHTML = rows.map(r => `<tr>
+    <td>${r.nama}</td><td>${r.jenis}</td><td>${r.jumlah}</td><td>${r.kapasitas}</td><td>Rp${Number(r.harga_sewa).toLocaleString('id-ID')}</td>
+    <td><button class="danger" onclick="hapusAlat(${r.id})">Hapus</button></td></tr>`).join('');
+  sAlat.innerHTML = rows.map(r => `<option value="${r.id}">${r.nama} (stok ${r.jumlah})</option>`).join('');
+}
+
+async function tambahAlat() {
+  await api('alat', {method:'POST', body:JSON.stringify({nama:aNama.value, jenis:aJenis.value, jumlah:+aJumlah.value, kapasitas:+aKap.value, harga_sewa:+aHarga.value})});
+  aNama.value = aJenis.value = aJumlah.value = aKap.value = aHarga.value = '';
+  loadAlat();
+}
+
+async function hapusAlat(id) {
+  if (!confirm('Hapus alat ini?')) return;
+  await api('alat/' + id, {method:'DELETE'});
+  loadAlat();
+}
+
+async function buatSewa() {
+  try {
+    sMsg.textContent = '';
+    await api('sewa', {method:'POST', body:JSON.stringify({
+      nama_penyewa: sNama.value, no_hp: sHp.value, alamat: sAlamat.value,
+      tanggal_sewa: sTgl.value, tanggal_kembali_rencana: sKembali.value,
+      items: [{alat_id: +sAlat.value, qty: +sQty.value}]
+    })});
+    sNama.value = sHp.value = sAlamat.value = '';
+    loadAlat(); loadAktif();
+    alert('Sewa berhasil disimpan');
+  } catch (e) { sMsg.textContent = e.message; }
+}
+
+async function loadAktif() {
+  const rows = await api('sewa?status=aktif');
+  tbAktif.innerHTML = rows.map(r => `<tr>
+    <td>${r.id}</td><td>${r.nama_penyewa} (${r.no_hp})</td><td>${r.tanggal_sewa}</td>
+    <td>${r.items.map(i => `${i.nama_alat} x${i.qty}`).join(', ')}</td>
+    <td>Rp${Number(r.total_biaya).toLocaleString('id-ID')}</td>
+    <td><button onclick="kembali(${r.id})">Tandai Kembali</button></td></tr>`).join('');
+}
+
+async function kembali(id) {
+  await api('sewa/' + id + '/kembali', {method:'POST'});
+  loadAlat(); loadAktif();
+}
+
+async function tanyaAI() {
+  aiOut.textContent = 'Memproses...';
+  try {
+    const r = await api('ai', {method:'POST', body:JSON.stringify({prompt: aiPrompt.value})});
+    aiOut.textContent = r.reply;
+  } catch (e) { aiOut.textContent = 'Error: ' + e.message; }
+}
+
+init();
+</script>
+</body>
+</html>
